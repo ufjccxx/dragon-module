@@ -1,0 +1,619 @@
+local RunService = game:GetService("RunService")
+local Workspace  = game:GetService("Workspace")
+local Players    = game:GetService("Players")
+local InsertService = game:GetService("InsertService")
+
+local CONFIG = {
+    scale        = 1.8,
+    orbitRadius  = 38,
+    orbitHeight  = 26,
+    orbitSpeed   = 0.55,
+    maxSpeed     = 90,
+    flapFreq     = 0.6,
+    flapAmp      = math.rad(36),
+    flapEase     = 0.75,
+    slowHz       = 20,
+}
+
+local COLORS = {
+    body   = Color3.fromRGB(96, 62, 42),
+    bodyHi = Color3.fromRGB(138, 92, 60),
+    belly  = Color3.fromRGB(176, 142, 106),
+    wing   = Color3.fromRGB(74, 46, 34),
+    mem    = Color3.fromRGB(156, 110, 82),
+    memHi  = Color3.fromRGB(190, 146, 110),
+    horn   = Color3.fromRGB(60, 42, 32),
+    eye    = Color3.fromRGB(255, 170, 60),
+    claw   = Color3.fromRGB(32, 24, 20),
+    jaw    = Color3.fromRGB(128, 92, 68),
+    tooth  = Color3.fromRGB(238, 230, 214),
+    ember  = Color3.fromRGB(255, 132, 44),
+}
+
+local MESH_IDS = {
+    "rbxassetid://131059925",
+    "rbxassetid://8087590531",
+    "rbxassetid://1509763042",
+    "rbxassetid://1181203930",
+}
+
+local SCALE_TEXTURE = "rbxassetid://131059925"
+local MEMBRANE_TEXTURE = "rbxassetid://131059925"
+local TRAIL_TEXTURE = "rbxassetid://1829216859"
+
+if _G.DragonDestroy then pcall(_G.DragonDestroy) end
+for _, obj in ipairs(Workspace:GetDescendants()) do
+    if obj.Name == "Dragon" or obj.Name == "DragonVFX" then obj:Destroy() end
+end
+
+local function mk(parent, name, size, color, mat, trans)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Anchored = true
+    p.CanCollide = false
+    p.Massless = true
+    p.Size = size
+    p.Color = color
+    p.Material = mat or Enum.Material.SmoothPlastic
+    p.Transparency = trans or 0
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    p.Parent = parent
+    return p
+end
+
+local function shape(p, meshType, scale)
+    local m = Instance.new("SpecialMesh")
+    m.MeshType = meshType
+    m.Scale = scale or Vector3.new(1, 1, 1)
+    m.Parent = p
+    return m
+end
+
+local function tex(p, id, studs)
+    if id == "" then return end
+    local t = Instance.new("Texture")
+    t.Texture = id
+    t.Face = Enum.NormalId.Top
+    t.StudsPerTileU = studs or 4
+    t.StudsPerTileV = studs or 4
+    t.Parent = p
+end
+
+local function tryMeshLoad()
+    for _, id in ipairs(MESH_IDS) do
+        local ok, model = pcall(function() return InsertService:LoadAsset(tonumber(id:match("%d+"))) end)
+        if ok and model then
+            local meshPart = model:FindFirstChildWhichIsA("MeshPart", true)
+                or model:FindFirstChildWhichIsA("SpecialMesh", true)
+            if meshPart then
+                return meshPart, model
+            end
+            model:Destroy()
+        end
+    end
+    return nil
+end
+
+local function buildPartRig()
+    local s = CONFIG.scale
+    local model = Instance.new("Model")
+    model.Name = "Dragon"
+
+    local root = mk(model, "Root", Vector3.new(1,1,1), COLORS.body, nil, 1)
+
+    local body = {}
+    local bodyDefs = {
+        { size = Vector3.new(3.1, 2.2, 3.4), off = Vector3.new(0, 0.05, -2.4), sc = Vector3.new(1, 0.82, 1.05) },
+        { size = Vector3.new(2.9, 2.0, 3.2), off = Vector3.new(0, 0.00,  0.6), sc = Vector3.new(1, 0.82, 1.05) },
+        { size = Vector3.new(2.3, 1.7, 2.9), off = Vector3.new(0, -0.05, 3.3), sc = Vector3.new(1, 0.82, 1.05) },
+    }
+    for i, d in ipairs(bodyDefs) do
+        local p = mk(model, "Body"..i, d.size * s, COLORS.body)
+        shape(p, Enum.MeshType.Sphere, d.sc)
+        tex(p, SCALE_TEXTURE, 5)
+        body[i] = p
+    end
+    local bodyOff = {}
+    for i, d in ipairs(bodyDefs) do bodyOff[i] = d.off * s end
+
+    local belly = mk(model, "Belly", Vector3.new(2.0, 1.25, 7.4) * s, COLORS.belly)
+    shape(belly, Enum.MeshType.Sphere, Vector3.new(1, 0.55, 1))
+    tex(belly, SCALE_TEXTURE, 4)
+
+    local spine = {}
+    for i = 1, 11 do
+        local z = -6.4 + i * 1.15
+        local k = 1.0 - math.abs(i - 5.5) * 0.05
+        local p = mk(model, "Spike"..i, Vector3.new(0.45, 0.9, 0.6) * s * k, COLORS.horn)
+        shape(p, Enum.MeshType.Cylinder, Vector3.new(0.55, 1, 0.55))
+        spine[i] = p
+    end
+
+    local neck = {}
+    for i = 1, 5 do
+        local k = 1.0 - i * 0.07
+        local p = mk(model, "Neck"..i, Vector3.new(1.5, 1.25, 1.6) * s * k, COLORS.body)
+        shape(p, Enum.MeshType.Sphere, Vector3.new(1, 0.9, 1.05))
+        tex(p, SCALE_TEXTURE, 4)
+        neck[i] = p
+    end
+
+    local head = mk(model, "Head", Vector3.new(2.1, 1.75, 2.8) * s, COLORS.body)
+    shape(head, Enum.MeshType.Sphere, Vector3.new(1, 0.9, 1.05))
+    tex(head, SCALE_TEXTURE, 4)
+
+    local snout = mk(model, "Snout", Vector3.new(1.35, 0.95, 2.2) * s, COLORS.body)
+    shape(snout, Enum.MeshType.Sphere, Vector3.new(1, 0.82, 1.05))
+
+    local jaw = mk(model, "Jaw", Vector3.new(1.15, 0.5, 1.9) * s, COLORS.jaw)
+    shape(jaw, Enum.MeshType.Sphere, Vector3.new(1, 0.6, 1.05))
+
+    local brows = {}
+    for i = 1, 2 do
+        local b = mk(model, "Brow"..i, Vector3.new(0.8, 0.35, 1.4) * s, COLORS.bodyHi)
+        shape(b, Enum.MeshType.Sphere, Vector3.new(1, 0.7, 1))
+        brows[i] = b
+    end
+
+    local teeth = {}
+    for i = 1, 6 do
+        local t = mk(model, "Tooth"..i, Vector3.new(0.16, 0.42, 0.16) * s, COLORS.tooth)
+        shape(t, Enum.MeshType.Cylinder, Vector3.new(1, 1, 1))
+        teeth[i] = t
+    end
+
+    local eyes = {}
+    for i = 1, 2 do
+        local e = mk(model, "Eye"..i, Vector3.new(0.5, 0.38, 0.5) * s, COLORS.eye, Enum.Material.Neon)
+        e.Shape = Enum.PartType.Ball
+        eyes[i] = e
+    end
+
+    local horns = {}
+    for i = 1, 2 do
+        local h = mk(model, "Horn"..i, Vector3.new(0.42, 0.42, 2.5) * s, COLORS.horn)
+        shape(h, Enum.MeshType.Cylinder, Vector3.new(1, 1, 1))
+        horns[i] = h
+    end
+
+    local wings = {}
+    for _, side in ipairs({-1, 1}) do
+        local ribs = {}
+        for i = 1, 4 do
+            local r = mk(model, "Rib"..side.."_"..i, Vector3.new(0.28 * s, 0.28 * s, 7.5 * s), COLORS.wing)
+            shape(r, Enum.MeshType.Cylinder, Vector3.new(0.5, 1, 0.5))
+            ribs[i] = r
+        end
+
+        local panels = {}
+        for i = 1, 4 do
+            local p = mk(model, "Panel"..side.."_"..i, Vector3.new(3.2 * s, 0.12 * s, 6.4 * s), COLORS.mem, nil, 0.05)
+            tex(p, MEMBRANE_TEXTURE, 5)
+            panels[i] = p
+        end
+
+        local thumb = mk(model, "Thumb"..side, Vector3.new(0.5, 0.5, 1.4) * s, COLORS.claw)
+        shape(thumb, Enum.MeshType.Cylinder, Vector3.new(0.6, 1, 0.6))
+
+        wings[side] = { ribs = ribs, panels = panels, thumb = thumb, side = side }
+    end
+
+    local tail = {}
+    for i = 1, 9 do
+        local k = 1.0 - (i - 1) * 0.09
+        local p = mk(model, "Tail"..i, Vector3.new(1.7 * k, 1.4 * k, 1.8) * s, COLORS.body)
+        shape(p, Enum.MeshType.Sphere, Vector3.new(1, 0.9, 1.05))
+        tex(p, SCALE_TEXTURE, 4)
+        tail[i] = p
+    end
+
+    local tailFin = mk(model, "TailFin", Vector3.new(0.12, 2.4, 2.8) * s, COLORS.mem)
+    tex(tailFin, MEMBRANE_TEXTURE, 5)
+
+    local legs = {}
+    local legPos = {
+        { x = -1.45, z = -1.9 }, { x = 1.45, z = -1.9 },
+        { x = -1.45, z =  2.9 }, { x = 1.45, z =  2.9 },
+    }
+    for i, lp in ipairs(legPos) do
+        local upper = mk(model, "LU"..i, Vector3.new(0.9, 0.9, 2.1) * s, COLORS.body)
+        shape(upper, Enum.MeshType.Cylinder, Vector3.new(0.85, 1, 0.85))
+        local lower = mk(model, "LL"..i, Vector3.new(0.7, 0.7, 1.8) * s, COLORS.claw)
+        shape(lower, Enum.MeshType.Cylinder, Vector3.new(0.85, 1, 0.85))
+        local claw = mk(model, "LC"..i, Vector3.new(0.45, 0.45, 1.2) * s, COLORS.claw)
+        shape(claw, Enum.MeshType.Cylinder, Vector3.new(0.75, 1, 0.75))
+        legs[i] = { upper = upper, lower = lower, claw = claw, lp = lp }
+    end
+
+    model.PrimaryPart = root
+    model.Parent = Workspace
+
+    return {
+        kind = "parts",
+        model = model, root = root, body = body, bodyOff = bodyOff, belly = belly,
+        spine = spine, neck = neck, head = head, snout = snout, jaw = jaw, brows = brows,
+        teeth = teeth, eyes = eyes, horns = horns, wings = wings, tail = tail, tailFin = tailFin,
+        legs = legs,
+    }
+end
+
+local function buildMeshRig(meshPart, sourceModel)
+    local model = Instance.new("Model")
+    model.Name = "Dragon"
+
+    local s = CONFIG.scale
+    local mp = meshPart:Clone()
+    if mp:IsA("SpecialMesh") then
+        local holder = Instance.new("Part")
+        holder.Name = "Body"
+        holder.Anchored = true
+        holder.CanCollide = false
+        holder.Massless = true
+        holder.Size = Vector3.new(4, 4, 8) * s
+        holder.CFrame = CFrame.new()
+        holder.Transparency = 1
+        holder.Parent = model
+        mp.Parent = holder
+        mp.Scale = mp.Scale * s * 0.5
+        mp = holder
+    else
+        mp.Anchored = true
+        mp.CanCollide = false
+        mp.Massless = true
+        if mp.Size.Magnitude > 0 then
+            local factor = 8 * s / mp.Size.Magnitude
+            mp.Size = mp.Size * factor
+        end
+        mp.Parent = model
+    end
+
+    local root = Instance.new("Part")
+    root.Name = "Root"
+    root.Anchored = true
+    root.CanCollide = false
+    root.Massless = true
+    root.Size = Vector3.new(1, 1, 1)
+    root.Transparency = 1
+    root.Parent = model
+
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = root
+    weld.Part1 = mp
+    weld.Parent = root
+
+    model.PrimaryPart = root
+    model.Parent = Workspace
+
+    if sourceModel then pcall(function() sourceModel:Destroy() end) end
+
+    return {
+        kind = "mesh",
+        model = model, root = root, bodyPart = mp,
+    }
+end
+
+local Dragon = {}
+Dragon.__index = Dragon
+
+function Dragon.new()
+    local self = setmetatable({}, Dragon)
+
+    local meshPart, srcModel = tryMeshLoad()
+    if meshPart then
+        self.rig = buildMeshRig(meshPart, srcModel)
+    else
+        self.rig = buildPartRig()
+    end
+
+    self.model = self.rig.model
+    self.root  = self.rig.root
+
+    self.trail = Instance.new("Trail")
+    self.trail.Lifetime = 1.6
+    self.trail.MinLength = 0.6
+    self.trail.Texture = TRAIL_TEXTURE
+    self.trail.Color = ColorSequence.new(COLORS.ember, Color3.fromRGB(70, 10, 14))
+    self.trail.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.25),
+        NumberSequenceKeypoint.new(0.55, 0.65),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    self.trail.LightEmission = 0.8
+    self.trail.LightInfluence = 0
+    self.trail.FaceCamera = true
+
+    local trailHost = self.rig.kind == "mesh" and self.rig.bodyPart or self.rig.tail[3]
+    self.trail.Parent = trailHost
+    local a0 = Instance.new("Attachment")
+    a0.Position = Vector3.new(0, 0.8, 1.5)
+    a0.Parent = trailHost
+    local a1 = Instance.new("Attachment")
+    a1.Position = Vector3.new(0, -0.8, 1.5)
+    a1.Parent = trailHost
+    self.trail.Attachment0 = a0
+    self.trail.Attachment1 = a1
+
+    self.fire = Instance.new("Fire")
+    self.fire.Size = 3.2
+    self.fire.Heat = 8
+    self.fire.Color = COLORS.ember
+    self.fire.SecondaryColor = Color3.fromRGB(150, 24, 18)
+    local fireAtt = Instance.new("Attachment")
+    fireAtt.Position = Vector3.new(0, -0.5, -4.5)
+    fireAtt.Parent = trailHost
+    self.fire.Parent = fireAtt
+
+    self.pos   = Vector3.new(0, 60, 0)
+    self.yaw   = 0
+    self.pitch = 0
+    self.roll  = 0
+
+    self.flapPhase = 0
+    self.bobPhase  = 0
+    self.tailPhase = 0
+    self.alive     = true
+    self.orbitAngle = 0
+    self.orbitCenter = Vector3.new(0, 40, 0)
+
+    self.slowAccum = 0
+    self.slowInterval = 1 / CONFIG.slowHz
+
+    if self.rig.kind == "parts" then
+        self:_placeFast(CFrame.new(self.pos), 0)
+        self:_placeSlow(CFrame.new(self.pos))
+    else
+        self.root.CFrame = CFrame.new(self.pos)
+    end
+    return self
+end
+
+function Dragon:_wingAngle()
+    local s = math.sin(self.flapPhase)
+    local sign = s >= 0 and 1 or -1
+    local eased = (math.abs(s)) ^ (1 / (1 + CONFIG.flapEase))
+    return sign * eased * CONFIG.flapAmp
+end
+
+function Dragon:_placeFast(cf, flap)
+    local s = CONFIG.scale
+    local rig = self.rig
+    rig.root.CFrame = cf
+
+    for i = 1, 3 do
+        rig.body[i].CFrame = cf * CFrame.new(rig.bodyOff[i])
+    end
+    rig.belly.CFrame = cf * CFrame.new(0, -0.78 * s, 0.5 * s)
+
+    for i = 1, 11 do
+        local z = -6.4 + i * 1.15
+        local k = 1.0 - math.abs(i - 5.5) * 0.05
+        rig.spine[i].CFrame = cf * CFrame.new(0, 1.15 * s * k, z * s)
+            * CFrame.Angles(math.rad(-20), 0, 0)
+    end
+
+    local headBob = math.sin(self.flapPhase * 0.5 + 0.4) * 0.18
+    local headCF = cf * CFrame.new(Vector3.new(0, 2.9 + headBob, -7.8) * s)
+        * CFrame.Angles(-math.rad(22), 0, 0)
+    rig.head.CFrame  = headCF
+    rig.snout.CFrame = headCF * CFrame.new(0, -0.32 * s, -2.05 * s) * CFrame.Angles(math.rad(8), 0, 0)
+    rig.jaw.CFrame   = headCF * CFrame.new(0, -0.92 * s, -1.5 * s)
+        * CFrame.Angles(math.rad(12 + math.sin(self.bobPhase * 2) * 2.5), 0, 0)
+
+    for i = 1, 6 do
+        local side = (i % 2 == 1) and -1 or 1
+        local col = math.floor((i - 1) / 2)
+        local z = -2.9 - col * 0.55
+        rig.teeth[i].CFrame = headCF * CFrame.new(side * 0.42 * s, -0.62 * s, z * s)
+            * CFrame.Angles(math.rad(90), 0, 0)
+    end
+
+    rig.brows[1].CFrame = headCF * CFrame.new(-0.72 * s, 0.45 * s, -0.9 * s)
+        * CFrame.Angles(math.rad(-12), math.rad(-18), math.rad(12))
+    rig.brows[2].CFrame = headCF * CFrame.new( 0.72 * s, 0.45 * s, -0.9 * s)
+        * CFrame.Angles(math.rad(-12), math.rad(18), math.rad(-12))
+
+    rig.eyes[1].CFrame = headCF * CFrame.new(-0.72 * s, 0.24 * s, -1.15 * s)
+    rig.eyes[2].CFrame = headCF * CFrame.new( 0.72 * s, 0.24 * s, -1.15 * s)
+
+    rig.horns[1].CFrame = headCF * CFrame.new(-0.58 * s, 1.0 * s, 0.7 * s)
+        * CFrame.Angles(math.rad(-58), 0, math.rad(20))
+    rig.horns[2].CFrame = headCF * CFrame.new( 0.58 * s, 1.0 * s, 0.7 * s)
+        * CFrame.Angles(math.rad(-58), 0, math.rad(-20))
+
+    for _, side in ipairs({-1, 1}) do
+        local shoulder = cf * CFrame.new(side * 1.55 * s, 1.35 * s, -2.0 * s)
+        local wingCF = shoulder
+            * CFrame.Angles(0, side * math.rad(16), side * math.rad(4))
+            * CFrame.Angles(0, 0, side * flap)
+        self:_placeWing(rig.wings[side], wingCF)
+    end
+end
+
+function Dragon:_placeSlow(cf)
+    local s = CONFIG.scale
+    local rig = self.rig
+
+    local neckSway = math.sin(self.flapPhase * 0.4) * 0.12
+    for i = 1, 5 do
+        local t = (i - 1) / 4
+        local off = Vector3.new(0, 1.15 + t * 2.1, -4.3 - t * 3.3) * s
+        rig.neck[i].CFrame = cf * CFrame.new(off)
+            * CFrame.Angles(-math.rad(18 + t * 34), neckSway * t, 0)
+    end
+
+    local tailCF = cf * CFrame.new(0, 0.15 * s, 5.4 * s)
+    for i, p in ipairs(rig.tail) do
+        local len = 1.6 * s
+        local sway = math.sin(self.tailPhase + i * 0.55) * math.rad(13)
+        local lift = math.sin(self.tailPhase * 0.5 + i * 0.4) * math.rad(4)
+        tailCF = tailCF * CFrame.new(0, 0, len * 0.5) * CFrame.Angles(lift, sway, 0)
+        p.CFrame = tailCF
+        tailCF = tailCF * CFrame.new(0, 0, len * 0.5)
+    end
+    rig.tailFin.CFrame = tailCF * CFrame.new(0, 0, 0.6 * s)
+
+    for _, L in ipairs(rig.legs) do
+        local base = cf * CFrame.new(L.lp.x * s, -0.35 * s, L.lp.z * s)
+        local uCF = base * CFrame.Angles(math.rad(52), 0, 0) * CFrame.new(0, -0.85 * s, 0)
+        L.upper.CFrame = uCF
+        local lCF = uCF * CFrame.Angles(math.rad(-34), 0, 0) * CFrame.new(0, -1.05 * s, 0)
+        L.lower.CFrame = lCF
+        L.claw.CFrame  = lCF * CFrame.new(0, -0.65 * s, -0.35 * s) * CFrame.Angles(math.rad(-22), 0, 0)
+    end
+end
+
+function Dragon:_placeWing(w, rootCF)
+    local s = CONFIG.scale
+    local side = w.side
+
+    local ribAngles = { 0.0, 0.38, 0.78, 1.25 }
+    local ribLengths = { 8.6, 7.9, 6.6, 4.6 }
+
+    local wrist = rootCF * CFrame.new(side * 1.6 * s, 0.35 * s, 0)
+    for i = 1, 4 do
+        local ang = side * ribAngles[i]
+        local len = ribLengths[i] * s
+        local ribCF = wrist
+            * CFrame.Angles(0, -side * 0.55 - ang * 0.35, 0)
+            * CFrame.Angles(0, 0, 0)
+            * CFrame.new(0, 0, -len * 0.5)
+        w.ribs[i].CFrame = ribCF * CFrame.Angles(math.rad(90), 0, 0)
+    end
+
+    for i = 1, 4 do
+        local ang = side * ribAngles[i]
+        local len = ribLengths[i] * s
+        local dir = Vector3.new(math.sin(side * 0.55 + ang), 0, -math.cos(side * 0.55 + ang))
+        local center = wrist.Position + dir * (len * 0.55)
+        local toNext = (i < 4) and (side * (ribAngles[i + 1] - ribAngles[i]) * 0.55) or (side * 0.35)
+        local panelCF = CFrame.lookAt(center, center + dir)
+            * CFrame.Angles(0, toNext, 0)
+            * CFrame.new(0, 0, 0)
+        local panelWidth = (i < 4) and (len * 0.42) or (len * 0.3)
+        w.panels[i].Size = Vector3.new(panelWidth, 0.1 * s, len * 1.05)
+        w.panels[i].CFrame = panelCF
+        if i == 1 then
+            w.panels[i].Size = Vector3.new(len * 0.55, 0.1 * s, len * 1.1)
+            local rootDir = Vector3.new(side * 0.75, 0, -0.65).Unit
+            local p0 = wrist.Position + (wrist.Position - rootCF.Position)
+            local mid = wrist.Position + dir * (len * 0.5)
+            w.panels[i].CFrame = CFrame.lookAt(mid, mid + dir)
+        end
+    end
+
+    w.thumb.CFrame = wrist * CFrame.Angles(side * math.rad(-55), 0, side * math.rad(30))
+        * CFrame.new(0, 0.9 * s, -0.5 * s)
+end
+
+function Dragon:_playerPos()
+    local plr = Players.LocalPlayer
+    if not plr then return nil end
+    local char = plr.Character
+    if not char then return nil end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    return hrp.Position
+end
+
+function Dragon:step(dt)
+    if not self.alive then return end
+    if dt > 0.1 then dt = 0.1 end
+    if dt <= 0 then return end
+
+    self.flapPhase = self.flapPhase + dt * CONFIG.flapFreq * math.pi * 2
+    self.bobPhase  = self.bobPhase  + dt * 1.4
+    self.tailPhase = self.tailPhase + dt * 2.0
+
+    local ppos = self:_playerPos()
+    if ppos then self.orbitCenter = ppos end
+
+    self.orbitAngle = self.orbitAngle + dt * CONFIG.orbitSpeed
+    if self.orbitAngle > math.pi * 2 then self.orbitAngle = self.orbitAngle - math.pi * 2 end
+
+    local target = self.orbitCenter
+        + Vector3.new(math.cos(self.orbitAngle) * CONFIG.orbitRadius,
+                      CONFIG.orbitHeight,
+                      math.sin(self.orbitAngle) * CONFIG.orbitRadius)
+
+    local toT = target - self.pos
+    local dist = toT.Magnitude
+
+    local desiredYaw
+    if dist > 0.5 then
+        local dir = toT / dist
+        local stepDist = math.min(CONFIG.maxSpeed * dt, dist)
+        local moved = dir * stepDist
+        self.pos = self.pos + moved
+        local flatM = Vector3.new(moved.X, 0, moved.Z)
+        if flatM.Magnitude > 0.01 then
+            desiredYaw = math.atan2(-flatM.X, -flatM.Z)
+        end
+        local flatMag = math.max(1, flatM.Magnitude)
+        local desiredPitch = math.clamp(math.atan2(moved.Y, flatMag), -0.26, 0.26)
+        self.pitch = self.pitch + (desiredPitch - self.pitch) * math.min(1, dt * 4)
+    end
+
+    if desiredYaw then
+        local diff = ((desiredYaw - self.yaw + math.pi) % (2 * math.pi)) - math.pi
+        local maxStep = 4 * dt
+        self.yaw = self.yaw + math.clamp(diff, -maxStep, maxStep)
+        local bankTarget = math.clamp(-diff * 0.8, -math.rad(20), math.rad(20))
+        self.roll = self.roll + (bankTarget - self.roll) * math.min(1, dt * 3.5)
+    else
+        self.roll = self.roll + (0 - self.roll) * math.min(1, dt * 4.5)
+    end
+
+    self.roll  = math.clamp(self.roll,  -math.rad(20), math.rad(20))
+    self.pitch = math.clamp(self.pitch, -math.rad(14), math.rad(14))
+
+    local flap = self:_wingAngle()
+    local bob = math.sin(self.bobPhase) * 0.45 + math.sin(self.flapPhase * 2) * 0.12
+    local cf = CFrame.new(self.pos + Vector3.new(0, bob, 0))
+        * CFrame.fromEulerAnglesYXZ(self.pitch, self.yaw, self.roll)
+
+    if self.rig.kind == "mesh" then
+        self.root.CFrame = cf
+        local flapRoll = math.sin(self.flapPhase) * math.rad(6)
+        self.rig.bodyPart.CFrame = cf * CFrame.Angles(flapRoll, 0, 0)
+    else
+        self:_placeFast(cf, flap)
+        self.slowAccum = self.slowAccum + dt
+        if self.slowAccum >= self.slowInterval then
+            self.slowAccum = self.slowAccum - self.slowInterval
+            self:_placeSlow(cf)
+        end
+    end
+end
+
+function Dragon:destroy()
+    self.alive = false
+    if self.trail then self.trail:Destroy() end
+    if self.fire then self.fire:Destroy() end
+    if self.model and self.model.Parent then
+        self.model:Destroy()
+    end
+end
+
+local instance = { dragon = Dragon.new() }
+
+local conn = RunService.Heartbeat:Connect(function(dt)
+    if not instance.dragon.alive then
+        conn:Disconnect()
+        return
+    end
+    local ok, err = pcall(function() instance.dragon:step(dt) end)
+    if not ok then
+        warn("[Dragon] ERROR: " .. tostring(err))
+    end
+end)
+
+_G.Dragon = instance
+_G.DragonDestroy = function()
+    instance:destroy()
+    conn:Disconnect()
+    _G.Dragon = nil
+end
+
+print("[Dragon] spawned ("..instance.dragon.rig.kind.." mode). _G.DragonDestroy() removes it.")
+return instance
